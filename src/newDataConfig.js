@@ -24,5 +24,3 @@ export const TOP200_API_URL = import.meta.env.VITE_TOP200_API_URL ||
 export const ROUND_EXIT_SETTINGS_URL = new URL(
   '/newdata/round-exit-settings', new URL(DATA_API_URL, window.location.href)
 ).href;
-
-export const ROUND_EXIT_LOGIN_URL = new URL('round-exit-login', ROUND_EXIT_SETTINGS_URL).href;

@@ -24,6 +24,9 @@ const records = [
 ];
 const requests = [];
 const uploads = [];
+const savedSettings = new Map();
+const settingWrites = [];
+const scopeKey = ({ team, season, round }) => JSON.stringify([team, season, round]);
 const pageErrors = [];
 let failRead = false;
 let partialUpload = false;
@@ -63,12 +66,21 @@ async function check(name, action) {
     await page.route('**/newdata/**', async route => {
       const req = route.request();
       const url = new URL(req.url());
+      if (url.pathname.endsWith('/round-exit-settings')) {
+        if (req.method() === 'PUT') {
+          const body = req.postDataJSON();
+          settingWrites.push({ body, hasAuthorization: Boolean(req.headers().authorization) });
+          savedSettings.set(scopeKey(body), { exit_enabled: body.exit_enabled, exit_time: body.exit_time });
+          await route.fulfill({ json: savedSettings.get(scopeKey(body)) });
+        } else {
+          assert.equal(req.method(), 'GET');
+          const key = scopeKey(Object.fromEntries(url.searchParams));
+          await route.fulfill({ json: savedSettings.get(key) || { exit_enabled: false, exit_time: null } });
+        }
+        return;
+      }
       if (req.method() === 'GET') {
         const params = Object.fromEntries(url.searchParams);
-        if (url.pathname.endsWith('/round-exit-settings')) {
-          await route.fulfill({ json: { exit_enabled: false, exit_time: null } });
-          return;
-        }
         if (params.roundOptions) {
           const rounds = [...new Set(records.filter(row =>
             row.team === params.team && row.season === params.season
@@ -208,6 +220,33 @@ async function check(name, action) {
       assert.equal(await page.locator('#excel-upload').isDisabled(), true);
       await page.getByLabel('회차').selectOption(round);
       assert.equal(await page.locator('#excel-upload').isDisabled(), false);
+    });
+    await check('퇴근시간은 저장 한 번으로 반영되고 다른 회차와 분리된다', async () => {
+      const toggle = page.getByRole('switch', { name: '퇴근시간' });
+      const save = page.getByRole('button', { name: '설정 저장', exact: true });
+      const saved = page.getByText('퇴근시간 설정을 저장했습니다.', { exact: true });
+      await toggle.click();
+      await page.getByLabel('분', { exact: true }).selectOption('30');
+      await save.click();
+      await saved.waitFor({ timeout: 4000 });
+      assert.deepEqual(settingWrites, [{
+        body: { team: 'H팀', season: '시즌1', round, exit_enabled: true, exit_time: '23:30:00' },
+        hasAuthorization: false
+      }]);
+      assert.equal(await page.locator('.round-exit-settings input').count(), 0);
+      await page.getByLabel('회차').selectOption('HM크루 4회차');
+      await page.locator('.round-exit-settings fieldset:enabled').waitFor();
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await page.getByLabel('회차').selectOption(round);
+      await page.locator('.round-exit-settings fieldset:enabled').waitFor();
+      assert.equal(await page.getByLabel('분', { exact: true }).inputValue(), '30');
+      await toggle.click();
+      await save.click();
+      await saved.waitFor({ timeout: 4000 });
+      assert.equal(settingWrites.length, 2);
+      assert.equal(settingWrites[1].body.exit_enabled, false);
+      assert.equal(settingWrites[1].body.exit_time, null);
+      assert.equal(uploads.length, 0);
     });
     await check('6 H팀/시즌1/3회차/Excel A: 실제 파싱/metadata/숫자/시간 변환 확인', async () => {
       await page.locator('#excel-upload').setInputFiles(excelPath);

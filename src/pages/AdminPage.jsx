@@ -110,7 +110,6 @@ export default function AdminPage() {
   const [selectedSeason, setSelectedSeason] = useState('');
   const [parsing, setParsing] = useState(false);
   const [savingExitSettings, setSavingExitSettings] = useState(false);
-  const [exitAdminAccessToken, setExitAdminAccessToken] = useState(null);
   const [discoveredRounds, setDiscoveredRounds] = useState(null);
   const fileReaderRef = useRef(null);
 
@@ -944,8 +943,7 @@ export default function AdminPage() {
           </label>
 
           {hasScope && <RoundExitSettings key={scopeLabel} team={selectedTeam} season={selectedSeason}
-            round={selectedRound} onSavingChange={setSavingExitSettings}
-            accessToken={exitAdminAccessToken} onAccessTokenChange={setExitAdminAccessToken} />}
+            round={selectedRound} onSavingChange={setSavingExitSettings} />}
         </section>
 
         {/* ================================================

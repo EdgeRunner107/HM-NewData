@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { ChevronDown } from 'lucide-react';
-import { ROUND_EXIT_LOGIN_URL, ROUND_EXIT_SETTINGS_URL } from '../newDataConfig';
+import { ROUND_EXIT_SETTINGS_URL } from '../newDataConfig';
 import { roundExitWarnings } from '../api/roundExit';
 
 const HOURS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -17,7 +17,7 @@ function TimeSelect({ label, value, onChange, children }) {
 }
 
 export default function RoundExitSettings({
-  team, season, round, onSavingChange, accessToken, onAccessTokenChange
+  team, season, round, onSavingChange
 }) {
   const [enabled, setEnabled] = useState(false);
   const [period, setPeriod] = useState('오후');
@@ -27,7 +27,6 @@ export default function RoundExitSettings({
   const [retry, setRetry] = useState(0);
   const [phase, setPhase] = useState('loading');
   const [message, setMessage] = useState(null);
-  const [showLogin, setShowLogin] = useState(false);
   const activeRequest = useRef(null);
 
   function applySettings(settings) {
@@ -64,12 +63,6 @@ export default function RoundExitSettings({
   async function save(event) {
     event.preventDefault();
     if (phase !== 'ready' || activeRequest.current?.saving) return;
-    if (!accessToken && !showLogin) {
-      setShowLogin(true);
-      setMessage(null);
-      return;
-    }
-    const loginForm = accessToken ? null : new FormData(event.currentTarget);
     const controller = new AbortController();
     const request = { controller, saving: true };
     activeRequest.current = request;
@@ -81,23 +74,9 @@ export default function RoundExitSettings({
     const scope = { team, season, round };
     let saved = false;
     try {
-      let token = accessToken;
-      if (loginForm) {
-        const { data } = await axios.post(ROUND_EXIT_LOGIN_URL, {
-          email: loginForm.get('email'), password: loginForm.get('password')
-        }, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        if (typeof data?.access_token !== 'string' || !data.access_token) {
-          throw new Error('Invalid login response');
-        }
-        token = data.access_token;
-        onAccessTokenChange(token);
-        setShowLogin(false);
-      }
       await axios.put(ROUND_EXIT_SETTINGS_URL, {
         ...scope, exit_enabled: enabled, exit_time: enabled ? exitTime : null
       }, {
-        headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal
       });
       if (controller.signal.aborted) return;
@@ -109,10 +88,6 @@ export default function RoundExitSettings({
       setPhase('ready');
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (!saved && [401, 403].includes(error.response?.status)) {
-        onAccessTokenChange(null);
-        setShowLogin(true);
-      }
       setPhase(saved ? 'readError' : 'ready');
       setMessage({
         type: 'error',
@@ -152,21 +127,9 @@ export default function RoundExitSettings({
             </p>
           </>
         )}
-        {showLogin && !accessToken && (
-          <div className="exit-login">
-            <label>
-              관리자 이메일
-              <input name="email" type="email" autoComplete="username" required />
-            </label>
-            <label>
-              비밀번호
-              <input name="password" type="password" autoComplete="current-password" required />
-            </label>
-          </div>
-        )}
         <div className="exit-save-controls">
           <button className="primary-button" type="submit">
-            {phase === 'saving' ? '저장 중…' : showLogin && !accessToken ? '로그인 후 저장' : '설정 저장'}
+            {phase === 'saving' ? '저장 중…' : '설정 저장'}
           </button>
         </div>
       </fieldset>
