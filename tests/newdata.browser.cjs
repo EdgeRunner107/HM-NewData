@@ -36,7 +36,8 @@ const workbook = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
   headers,
   ['upload-id', 'Excel후원자', '응원', '공통스트리머', '후원', '1,234개', 46296.5, 'H팀', '시즌1', 'HM크루 2회차'],
-  ['upload-id', 'Excel후원자', '응원', '공통스트리머', '후원', -100, 46296.5, 'H팀', '시즌1', 'HM크루 2회차']
+  ['upload-id', 'Excel후원자', '응원', '공통스트리머', '후원', -100,
+    46296 + (22 * 3600 + 59 * 60 + 59.999) / 86400, 'H팀', '시즌1', 'HM크루 2회차']
 ]), 'Sheet1');
 const excelPath = path.join(artifacts, 'same-excel.xlsx');
 XLSX.writeFile(workbook, excelPath);
@@ -64,6 +65,17 @@ async function check(name, action) {
       const url = new URL(req.url());
       if (req.method() === 'GET') {
         const params = Object.fromEntries(url.searchParams);
+        if (url.pathname.endsWith('/round-exit-settings')) {
+          await route.fulfill({ json: { exit_enabled: false, exit_time: null } });
+          return;
+        }
+        if (params.roundOptions) {
+          const rounds = [...new Set(records.filter(row =>
+            row.team === params.team && row.season === params.season
+          ).map(row => row.round))];
+          await route.fulfill({ json: { success: true, rounds } });
+          return;
+        }
         requests.push(params);
         if (holdRead && params.team === 'H팀' && params.season === '시즌1') {
           heldRequested();
@@ -122,8 +134,8 @@ async function check(name, action) {
       await page.getByLabel('스트리머').locator('option', { hasText: '공통스트리머' }).waitFor({ state: 'attached' });
       await page.getByLabel('스트리머').selectOption('공통스트리머');
       await page.locator('.selected-banner').waitFor();
-      assert.match(await page.locator('.selected-banner').innerText(), /점수 130점/);
-      assert.match(await page.locator('.selected-banner').innerText(), /기여도 170점/);
+      assert.deepEqual(await page.locator('.viewer-score-lines dt').allTextContents(), ['점수', '기여도']);
+      assert.deepEqual(await page.locator('.viewer-score-lines dd').allTextContents(), ['130점', '170점']);
       const donorRows = await page.locator('.donor-table tbody tr').allTextContents();
       assert.match(donorRows[0], /H후원자A/);
       assert.match(donorRows[0], /80점/);
@@ -208,6 +220,7 @@ async function check(name, action) {
       assert.equal(request.data[0].개수, 1234);
       assert.equal(request.data[1].개수, -100);
       assert.match(request.data[0].시간, /^\d{4}-\d{2}-\d{2} 12:00:00$/);
+      assert.equal(request.data[1].시간, '2026-10-01 22:59:59.999');
       assert.ok(request.data.every(row => !Object.hasOwn(row, '_row') && row.회차 === round));
     });
     await check('7 M팀/시즌2/같은 회차/같은 Excel: UI 값이 Excel 값보다 우선', async () => {

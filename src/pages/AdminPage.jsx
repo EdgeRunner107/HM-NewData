@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import axios from 'axios';
-import { UPLOAD_API_URL as API_URL, TEAMS, SEASONS, UPLOAD_ROUNDS as ROUNDS } from '../newDataConfig';
+import { DATA_API_URL, UPLOAD_API_URL as API_URL, TEAMS, SEASONS, UPLOAD_ROUNDS } from '../newDataConfig';
+import RoundExitSettings from '../components/RoundExitSettings';
 import {
   ArrowLeft,
   ChevronDown,
@@ -75,9 +76,11 @@ function normalizeTime(value) {
             Math.floor(parsed.S || 0)
           ).padStart(2, '0');
 
+        const milliseconds = Math.min(999, Math.round((parsed.u || 0) * 1000));
         return (
           `${year}-${month}-${day} ` +
-          `${hour}:${minute}:${second}`
+          `${hour}:${minute}:${second}` +
+          (milliseconds ? `.${String(milliseconds).padStart(3, '0')}` : '')
         );
       }
     } catch (error) {
@@ -106,6 +109,9 @@ export default function AdminPage() {
   const [selectedTeam, setSelectedTeam] = useState('');
   const [selectedSeason, setSelectedSeason] = useState('');
   const [parsing, setParsing] = useState(false);
+  const [savingExitSettings, setSavingExitSettings] = useState(false);
+  const [exitAdminAccessToken, setExitAdminAccessToken] = useState(null);
+  const [discoveredRounds, setDiscoveredRounds] = useState(null);
   const fileReaderRef = useRef(null);
 
   const [
@@ -141,14 +147,34 @@ export default function AdminPage() {
     setUploadResult
   ] = useState(null);
 
+  useEffect(() => {
+    if (!selectedTeam || !selectedSeason) return;
+    const controller = new AbortController();
+    setDiscoveredRounds(null);
+    axios.get(DATA_API_URL, {
+      params: { team: selectedTeam, season: selectedSeason, roundOptions: 1 },
+      signal: controller.signal
+    }).then(({ data }) => {
+      if (!controller.signal.aborted && Array.isArray(data.rounds)) {
+        setDiscoveredRounds({ team: selectedTeam, season: selectedSeason, rounds: data.rounds });
+      }
+    }).catch(() => { /* 기존 업로드 회차는 조회 실패 시에도 선택할 수 있다. */ });
+    return () => controller.abort();
+  }, [selectedTeam, selectedSeason]);
+
+  const extraRounds = discoveredRounds?.team === selectedTeam && discoveredRounds?.season === selectedSeason
+    ? discoveredRounds.rounds : [];
+  const latestNumber = Math.max(0, ...extraRounds.map(round => Number(/^HM크루 (\d+)회차$/.exec(round)?.[1]) || 0));
+  const nextRound = latestNumber >= UPLOAD_ROUNDS.length - 1 ? [`HM크루 ${latestNumber + 1}회차`] : [];
+  const roundOptions = [...new Set([...UPLOAD_ROUNDS, ...extraRounds, ...nextRound])];
   const hasScope = TEAMS.includes(selectedTeam) &&
-    SEASONS.includes(selectedSeason) && ROUNDS.includes(selectedRound);
+    SEASONS.includes(selectedSeason) && roundOptions.includes(selectedRound);
   const scopeLabel = `${selectedTeam} / ${selectedSeason} / ${selectedRound}`;
 
   const validateSelection = () => {
     const message = !TEAMS.includes(selectedTeam) ? '팀을 선택해주세요.' :
       !SEASONS.includes(selectedSeason) ? '시즌을 선택해주세요.' :
-      !ROUNDS.includes(selectedRound) ? '회차를 선택해주세요.' : '';
+      !roundOptions.includes(selectedRound) ? '회차를 선택해주세요.' : '';
     if (message) setStatus({ type: 'error', message });
     return !message;
   };
@@ -838,7 +864,7 @@ export default function AdminPage() {
 
           <p className="label">팀</p>
           <label className="select-box">
-            <select aria-label="팀" value={selectedTeam} disabled={uploading}
+            <select aria-label="팀" value={selectedTeam} disabled={uploading || savingExitSettings}
               onChange={e => {
                 setSelectedTeam(e.target.value);
                 setSelectedSeason('');
@@ -853,7 +879,7 @@ export default function AdminPage() {
 
           <p className="label admin-scope-label">시즌</p>
           <label className="select-box">
-            <select aria-label="시즌" value={selectedSeason} disabled={!selectedTeam || uploading}
+            <select aria-label="시즌" value={selectedSeason} disabled={!selectedTeam || uploading || savingExitSettings}
               onChange={e => {
                 setSelectedSeason(e.target.value);
                 setSelectedRound('');
@@ -873,7 +899,7 @@ export default function AdminPage() {
 
             <select
               aria-label="회차"
-              disabled={!selectedTeam || !selectedSeason || uploading}
+              disabled={!selectedTeam || !selectedSeason || uploading || savingExitSettings}
               value={
                 selectedRound
               }
@@ -892,7 +918,7 @@ export default function AdminPage() {
                 회차 선택
               </option>
 
-              {ROUNDS.map(
+              {roundOptions.map(
                 (round) => (
 
                   <option
@@ -917,6 +943,9 @@ export default function AdminPage() {
 
           </label>
 
+          {hasScope && <RoundExitSettings key={scopeLabel} team={selectedTeam} season={selectedSeason}
+            round={selectedRound} onSavingChange={setSavingExitSettings}
+            accessToken={exitAdminAccessToken} onAccessTokenChange={setExitAdminAccessToken} />}
         </section>
 
         {/* ================================================

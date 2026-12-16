@@ -20,3 +20,9 @@ export const UPLOAD_API_URL = (
 // TOP 200도 기존 조회 API와 같은 서버를 사용한다. 별도 URL이 필요한 경우만 재정의한다.
 export const TOP200_API_URL = import.meta.env.VITE_TOP200_API_URL ||
   new URL('/newdata/top200', new URL(DATA_API_URL, window.location.href)).href;
+
+export const ROUND_EXIT_SETTINGS_URL = new URL(
+  '/newdata/round-exit-settings', new URL(DATA_API_URL, window.location.href)
+).href;
+
+export const ROUND_EXIT_LOGIN_URL = new URL('round-exit-login', ROUND_EXIT_SETTINGS_URL).href;

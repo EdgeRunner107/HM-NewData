@@ -125,8 +125,8 @@ async function check(name, action) {
         await page.locator('.search-box input').fill('기존후원자');
         const banner = await page.locator('.selected-banner').innerText();
         const donorTable = await page.locator('.donor-table').innerText();
-        assert.match(banner, /점수 80점/);
-        assert.match(banner, /기여도 120점/);
+        assert.match(banner, /점수\s+80점/);
+        assert.match(banner, /기여도\s+120점/);
         assert.match(donorTable, /80점/);
         assert.match(donorTable, /120점/);
         await page.locator('.donor-table').evaluate(table => { table.dataset.preserved = 'yes'; });

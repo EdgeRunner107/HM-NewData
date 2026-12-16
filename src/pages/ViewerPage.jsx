@@ -7,6 +7,7 @@ import React, {
 import axios from 'axios';
 import { DATA_API_URL as API_URL, DEFAULT_ROUND, TEAMS, SEASONS } from '../newDataConfig';
 import SeasonTop200 from '../components/SeasonTop200';
+import { roundExitWarnings } from '../api/roundExit';
 
 import {
   Link
@@ -18,7 +19,6 @@ import {
   Search,
   Trophy,
   Users,
-  WalletCards,
   Settings
 } from 'lucide-react';
 
@@ -93,6 +93,25 @@ function toContributionScore(value) {
   return Math.abs(toNumber(value));
 }
 
+function sumScores(rows) {
+  return rows.reduce((scores, { amount }) => {
+    scores.game += toNumber(amount);
+    scores.contribution += toContributionScore(amount);
+    return scores;
+  }, { game: 0, contribution: 0 });
+}
+
+function getExitScores(rows, cutoff) {
+  const general = [];
+  const exit = [];
+  for (const row of rows) {
+    // Postgres timestamps without time zone are compared as local dates and times.
+    const time = typeof row.time === 'string' ? row.time.replace(' ', 'T') : '';
+    const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(time);
+    (valid && time >= cutoff ? exit : general).push(row);
+  }
+  return { general: sumScores(general), exit: sumScores(exit) };
+}
 
 // ======================================================
 // 날짜 표시
@@ -169,6 +188,7 @@ export default function ViewerPage() {
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [selectedSeason, setSelectedSeason] = useState(null);
   const [roundData, setRoundData] = useState([]);
+  const [roundExit, setRoundExit] = useState(null);
   const [roundLoading, setRoundLoading] = useState(false);
   const [roundError, setRoundError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -283,6 +303,7 @@ export default function ViewerPage() {
   // 선택 회차의 상세 데이터는 서버에서 세 조건으로 조회한다.
   useEffect(() => {
     setRoundData([]);
+    setRoundExit(null);
     setRoundError('');
     if (!selectedTeam || !selectedSeason || !selectedRound) {
       setRoundLoading(false);
@@ -295,7 +316,7 @@ export default function ViewerPage() {
       setRoundLoading(true);
       try {
         const response = await axios.get(API_URL, {
-          params: { team: selectedTeam, season: selectedSeason, round: selectedRound },
+          params: { team: selectedTeam, season: selectedSeason, round: selectedRound, exitSummary: 1 },
           signal: controller.signal
         });
         if (active) {
@@ -303,6 +324,7 @@ export default function ViewerPage() {
             item.team === selectedTeam && item.season === selectedSeason &&
             item.round === selectedRound
           ));
+          setRoundExit(response.data?.exit_summary || null);
         }
       } catch (err) {
         if (active) {
@@ -657,42 +679,13 @@ export default function ViewerPage() {
   // 총점
   // ====================================================
 
-  const selectedGameTotal =
-    useMemo(
-      () => {
-        return selectedRows.reduce(
-          (
-            sum,
-            item
-          ) =>
-            sum +
-            toNumber(
-              item.amount
-            ),
-          0
-        );
-      },
-      [selectedRows]
-    );
-
-
-  const selectedContributionTotal =
-    useMemo(
-      () => {
-        return selectedRows.reduce(
-          (
-            sum,
-            item
-          ) =>
-            sum +
-            toContributionScore(
-              item.amount
-            ),
-          0
-        );
-      },
-      [selectedRows]
-    );
+  const { game: selectedGameTotal, contribution: selectedContributionTotal } =
+    useMemo(() => sumScores(selectedRows), [selectedRows]);
+  const cutoff = roundExit?.cutoff;
+  const exitScores = useMemo(() => cutoff ? getExitScores(selectedRows, cutoff) : null, [selectedRows, cutoff]);
+  const exitEnabled = roundExit?.exit_enabled === true;
+  const ordinaryGame = exitEnabled ? exitScores?.general.game : selectedGameTotal;
+  const ordinaryContribution = exitEnabled ? exitScores?.general.contribution : selectedContributionTotal;
 
 
   // ====================================================
@@ -1509,7 +1502,7 @@ export default function ViewerPage() {
             ====================================== */}
 
             <section
-              className="selected-banner"
+              className="selected-banner viewer-score-banner"
             >
               <div>
                 <span
@@ -1531,11 +1524,29 @@ export default function ViewerPage() {
                 </p>
               </div>
 
-              <strong>
-                점수 {formatScore(selectedGameTotal)}
-                <br />
-                기여도 {formatScore(selectedContributionTotal)}
-              </strong>
+              <dl className="viewer-score-lines">
+                <div>
+                  <dt>{exitEnabled ? '점수 (퇴근전쟁 제외)' : '점수'}</dt>
+                  <dd>{ordinaryGame === undefined ? '—' : formatScore(ordinaryGame)}</dd>
+                </div>
+                <div>
+                  <dt>{exitEnabled ? '기여도 (퇴근전쟁 제외)' : '기여도'}</dt>
+                  <dd>{ordinaryContribution === undefined ? '—' : formatScore(ordinaryContribution)}</dd>
+                </div>
+                {exitEnabled && (
+                  <>
+                    <div className="viewer-exit-score viewer-exit-score-first">
+                      <dt>퇴근전쟁 받은 점수 / 기여도</dt>
+                      <dd>{exitScores ? <><span>{formatScore(exitScores.exit.game)}</span> / <span>{formatScore(exitScores.exit.contribution)}</span></> : '—'}</dd>
+                    </div>
+                    <div className="viewer-exit-score">
+                      <dt>퇴근전쟁 포함 점수 / 기여도</dt>
+                      <dd><span>{formatScore(selectedGameTotal)}</span> / <span>{formatScore(selectedContributionTotal)}</span></dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+              {roundExitWarnings(roundExit).map(warning => <p className="viewer-exit-warning" key={warning}>{warning}</p>)}
             </section>
 
 
@@ -1544,54 +1555,8 @@ export default function ViewerPage() {
             ====================================== */}
 
             <section
-              className="mini-stats"
+              className="mini-stats viewer-donation-stats"
             >
-              <article>
-                <div
-                  className="mini-icon"
-                >
-                  <WalletCards
-                    size={17}
-                  />
-                </div>
-
-                <span>
-                  게임점수
-                </span>
-
-                <strong>
-                  {
-                    formatScore(
-                      selectedGameTotal
-                    )
-                  }
-                </strong>
-              </article>
-
-
-              <article>
-                <div
-                  className="mini-icon"
-                >
-                  <Trophy
-                    size={17}
-                  />
-                </div>
-
-                <span>
-                  기여도 점수
-                </span>
-
-                <strong>
-                  {
-                    formatScore(
-                      selectedContributionTotal
-                    )
-                  }
-                </strong>
-              </article>
-
-
               <article>
                 <div
                   className="mini-icon"
